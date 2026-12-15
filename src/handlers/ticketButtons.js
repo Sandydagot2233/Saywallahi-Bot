@@ -126,27 +126,23 @@ const createTicketHandler = {
         return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `You have reached the maximum number of open tickets (${maxTicketsPerUser}).\n\nPlease close your existing tickets before creating a new one.\n\n**Current Tickets:** ${currentTicketCount}/${maxTicketsPerUser}` });
       }
       
-      const modal = new ModalBuilder()
-        .setCustomId(`create_ticket_modal:${interaction.message?.id || ''}`)
-        .setTitle('Create a Ticket');
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
 
-      const reasonInput = new TextInputBuilder()
-        .setCustomId('reason')
-        .setLabel('Why are you creating this ticket?')
-        .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder('Describe your issue...')
-        .setRequired(true)
-        .setMaxLength(1000);
-
-      const actionRow = new ActionRowBuilder().addComponents(reasonInput);
-      modal.addComponents(actionRow);
-
-      await interaction.showModal(modal);
+      const panelSettings = resolvePanelSettings(config, interaction.message?.id);
+      const { channel } = await createTicket(
+        interaction.guild,
+        interaction.member,
+        panelSettings.categoryId,
+        'No reason provided',
+        'none',
+        panelSettings
+      );
+      await interaction.editReply({
+        embeds: [successEmbed('Ticket Created', `Your ticket has been created in ${channel}!`)]
+      });
     } catch (error) {
-      logger.error('Error creating ticket modal:', error);
-      if (!interaction.replied && !interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Could not open ticket creation form.' });
-      }
+      await handleInteractionError(interaction, error, { type: 'button', handler: 'ticket', customId: interaction.customId });
     }
   }
 };
