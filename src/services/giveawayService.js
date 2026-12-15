@@ -195,11 +195,6 @@ export function createGiveawayButtons(ended = false) {
                     .setCustomId('giveaway_join')
                     .setLabel('🎉 Join')
                     .setStyle(ButtonStyle.Primary)
-                    .setDisabled(false),
-                new ButtonBuilder()
-                    .setCustomId('giveaway_end')
-                    .setLabel('🛑 End')
-                    .setStyle(ButtonStyle.Danger)
                     .setDisabled(false)
             );
         }
