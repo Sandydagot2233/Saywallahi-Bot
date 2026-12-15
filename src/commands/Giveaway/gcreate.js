@@ -15,6 +15,7 @@ import { InteractionHelper } from '../../utils/interactionHelper.js';
 
 import { botConfig } from '../../config/bot.js';
 
+const STAFF_ROLE_ID = '1573901115349803028';
 const GIVEAWAY_MIN_WINNERS = botConfig.giveaways?.minimumWinners ?? 1;
 const GIVEAWAY_MAX_WINNERS = botConfig.giveaways?.maximumWinners ?? 10;
 
@@ -50,8 +51,7 @@ export default {
                 .setDescription("The channel to send the giveaway to (defaults to current channel).")
                 .addChannelTypes(ChannelType.GuildText)
                 .setRequired(false),
-        )
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+        ),
 
     async execute(interaction) {
         // Defer up front: sending the giveaway message + DB write can exceed the 3s window
@@ -66,11 +66,12 @@ export default {
             );
         }
 
-        if (!interaction.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
+        const isStaff = interaction.member.roles.cache.has(STAFF_ROLE_ID);
+        if (!isStaff && !interaction.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
             throw new TitanBotError(
                 'User lacks ManageGuild permission',
                 ErrorTypes.PERMISSION,
-                "You need the 'Manage Server' permission to start a giveaway.",
+                "You need the Staff role or 'Manage Server' permission to start a giveaway.",
                 { userId: interaction.user.id, guildId: interaction.guildId }
             );
         }
