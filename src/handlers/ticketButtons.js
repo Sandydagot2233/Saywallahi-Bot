@@ -7,6 +7,7 @@ import { logger } from '../utils/logger.js';
 import { InteractionHelper } from '../utils/interactionHelper.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
 import { replyUserError, ErrorTypes, handleInteractionError, createError } from '../utils/errorHandler.js';
+import { resolvePanelSettings } from '../utils/ticket/panels.js';
 import { getTicketPermissionContext } from '../utils/ticket/ticketPermissions.js';
 
 function escapeHtml(text) {
@@ -116,7 +117,7 @@ const createTicketHandler = {
       }
 
       const config = await getGuildConfig(client, interaction.guildId);
-      const maxTicketsPerUser = config.maxTicketsPerUser || 3;
+      const maxTicketsPerUser = resolvePanelSettings(config, interaction.message?.id).maxTicketsPerUser;
       
       const { getUserTicketCount } = await import('../services/ticket.js');
       const currentTicketCount = await getUserTicketCount(interaction.guildId, interaction.user.id);
@@ -126,7 +127,7 @@ const createTicketHandler = {
       }
       
       const modal = new ModalBuilder()
-        .setCustomId('create_ticket_modal')
+        .setCustomId(`create_ticket_modal:${interaction.message?.id || ''}`)
         .setTitle('Create a Ticket');
 
       const reasonInput = new TextInputBuilder()
@@ -152,7 +153,7 @@ const createTicketHandler = {
 
 const createTicketModalHandler = {
   name: 'create_ticket_modal',
-  async execute(interaction, client) {
+  async execute(interaction, client, args = []) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
@@ -161,13 +162,15 @@ const createTicketModalHandler = {
       
       const reason = interaction.fields.getTextInputValue('reason');
       const config = await getGuildConfig(client, interaction.guildId);
-      const categoryId = config.ticketCategoryId || null;
+      const panelSettings = resolvePanelSettings(config, args[0] || null);
       
       const { channel } = await createTicket(
         interaction.guild,
         interaction.member,
-        categoryId,
-        reason
+        panelSettings.categoryId,
+        reason,
+        'none',
+        panelSettings
       );
       await interaction.editReply({
         embeds: [successEmbed(
