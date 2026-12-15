@@ -7,6 +7,7 @@ import { logger } from '../../utils/logger.js';
 import { handleInteractionError, replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
 
 import ticketConfig from './modules/ticket_dashboard.js';
+import { sanitizeChannelName, formatTicketName } from '../../utils/ticket/ticketNames.js';
 import panelsDashboard from './modules/panel_dashboard.js';
 import { buildPanelMessage } from '../../utils/ticket/panels.js';
 
@@ -95,6 +96,18 @@ export default {
         )
         .addSubcommand((subcommand) =>
             subcommand
+                .setName("defaultname")
+                .setDescription("Set the default name for new ticket channels.")
+                .addStringOption((option) =>
+                    option
+                        .setName("format")
+                        .setDescription("Use {number} and {user}, e.g. support-{number} or {user}-ticket. Type reset for the default.")
+                        .setRequired(true)
+                        .setMaxLength(80),
+                ),
+        )
+        .addSubcommand((subcommand) =>
+            subcommand
                 .setName("panels")
                 .setDescription("Pick a ticket panel and edit its own settings"),
         ),
@@ -123,6 +136,24 @@ export default {
 
         if (subcommand === "dashboard") {
             return ticketConfig.execute(interaction, config, client);
+        }
+
+        if (subcommand === "defaultname") {
+            const raw = interaction.options.getString("format").trim();
+            const guildConfig = await getGuildConfig(client, interaction.guildId);
+            if (raw.toLowerCase() === 'reset') {
+                delete guildConfig.ticketNameFormat;
+            } else if (!sanitizeChannelName(raw.replaceAll('{number}', '').replaceAll('{user}', ''))
+                && !raw.includes('{number}') && !raw.includes('{user}')) {
+                return await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'That format has no usable letters or numbers. Try `support-{number}`.' });
+            } else {
+                guildConfig.ticketNameFormat = raw;
+            }
+            await setGuildConfig(client, interaction.guildId, guildConfig);
+            const example = formatTicketName(guildConfig.ticketNameFormat, { number: 7, username: interaction.user.username });
+            return await InteractionHelper.safeEditReply(interaction, {
+                embeds: [successEmbed("Default Ticket Name Set", `New tickets will be named like **${example}**. Existing tickets keep their names.`)],
+            });
         }
 
         if (subcommand === "panels") {
