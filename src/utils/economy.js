@@ -9,6 +9,8 @@ import { DEFAULT_ECONOMY_DATA } from './constants.js';
 import { createError, ErrorTypes, wrapServiceBoundary } from './errorHandler.js';
 
 const ECONOMY_CONFIG = BotConfig.economy || {};
+/** Hard ceiling for any single wallet or bank balance. */
+export const MAX_ECONOMY_BALANCE = 10_000_000_000;
 const BASE_BANK_CAPACITY = ECONOMY_CONFIG.baseBankCapacity || 10000;
 const BANK_CAPACITY_PER_LEVEL = ECONOMY_CONFIG.bankCapacityPerLevel || 5000;
 const DAILY_AMOUNT = ECONOMY_CONFIG.dailyAmount || 100;
@@ -48,7 +50,7 @@ export function getMaxBankCapacity(userData) {
     const bankNotes = inventory['bank_note'] || 0;
     capacity += (bankNotes * 10000);
     
-    return capacity;
+    return Math.min(capacity, MAX_ECONOMY_BALANCE);
 }
 
 export function formatCurrency(amount) {
@@ -84,6 +86,8 @@ export async function setEconomyData(client, guildId, userId, data) {
 
         const key = getEconomyKey(guildId, userId);
         const normalized = normalizeEconomyData(data, DEFAULT_ECONOMY_DATA);
+        normalized.wallet = Math.min(normalized.wallet || 0, MAX_ECONOMY_BALANCE);
+        normalized.bank = Math.min(normalized.bank || 0, MAX_ECONOMY_BALANCE);
         await client.db.set(key, normalized);
         return true;
     } catch (error) {
@@ -266,6 +270,15 @@ export const addMoney = wrapServiceBoundary(async function addMoney(client, guil
     }
 
     const userData = await getEconomyData(client, guildId, userId);
+
+    if (type === 'wallet' && (userData.wallet || 0) + validAmount > MAX_ECONOMY_BALANCE) {
+        throw createError(
+            'Balance cap exceeded',
+            ErrorTypes.VALIDATION,
+            `Balances are capped at ${MAX_ECONOMY_BALANCE.toLocaleString()}.`,
+            { guildId, userId, current: userData.wallet || 0, max: MAX_ECONOMY_BALANCE, operation: 'addMoney' }
+        );
+    }
 
     if (type === 'bank') {
         const maxBank = getMaxBankCapacity(userData);
