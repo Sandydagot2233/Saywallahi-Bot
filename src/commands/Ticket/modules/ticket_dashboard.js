@@ -955,7 +955,18 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
         'ticketButtonLabel',
         'maxTicketsPerUser',
         'dmOnClose',
+        'extraTicketPanels',
     ];
+
+    for (const extra of guildConfig.extraTicketPanels || []) {
+        try {
+            const ch = await client.guilds.cache.get(guildId)?.channels.fetch(extra.channelId).catch(() => null);
+            const msg = ch && extra.messageId ? await ch.messages.fetch(extra.messageId).catch(() => null) : null;
+            if (msg) await msg.delete().catch(() => {});
+        } catch (e) {
+            logger.warn('Could not delete extra ticket panel message:', e.message);
+        }
+    }
 
     if (guildConfig.ticketPanelChannelId) {
         try {
