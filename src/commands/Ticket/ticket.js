@@ -7,6 +7,8 @@ import { logger } from '../../utils/logger.js';
 import { handleInteractionError, replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
 
 import ticketConfig from './modules/ticket_dashboard.js';
+import panelsDashboard from './modules/panel_dashboard.js';
+import { buildPanelMessage } from '../../utils/ticket/panels.js';
 
 export default {
     data: new SlashCommandBuilder()
@@ -90,6 +92,11 @@ export default {
             subcommand
                 .setName("dashboard")
                 .setDescription("Open the interactive ticket system dashboard"),
+        )
+        .addSubcommand((subcommand) =>
+            subcommand
+                .setName("panels")
+                .setDescription("Pick a ticket panel and edit its own settings"),
         ),
     category: "ticket",
 
@@ -118,6 +125,10 @@ export default {
             return ticketConfig.execute(interaction, config, client);
         }
 
+        if (subcommand === "panels") {
+            return panelsDashboard.execute(interaction, config, client);
+        }
+
         if (subcommand === "setup") {
             const existingConfig = await getGuildConfig(client, interaction.guildId);
             const MAX_TICKET_PANELS = 10;
@@ -136,23 +147,21 @@ export default {
                 }
 
                 try {
-                    const extraEmbed = createEmbed({
-                        title: "Support Tickets",
-                        description: interaction.options.getString("panel_message") || existingConfig.ticketPanelMessage || "Click the button below to create a support ticket.",
-                        color: getColor('info')
-                    });
-                    const extraButton = new ActionRowBuilder().addComponents(
-                        new ButtonBuilder()
-                            .setCustomId("create_ticket")
-                            .setLabel(interaction.options.getString("button_label") || existingConfig.ticketButtonLabel || "Create Ticket")
-                            .setStyle(ButtonStyle.Primary)
-                            .setEmoji("📩"),
-                    );
-                    const sentExtra = await requestedChannel.send({ embeds: [extraEmbed], components: [extraButton] });
-                    existingConfig.extraTicketPanels = [...extraPanels, { channelId: requestedChannel.id, messageId: sentExtra?.id || null }];
+                    const newPanel = {
+                        channelId: requestedChannel.id,
+                        messageId: null,
+                        message: interaction.options.getString("panel_message") || null,
+                        buttonLabel: interaction.options.getString("button_label") || null,
+                        categoryId: interaction.options.getChannel("category")?.id || null,
+                        staffRoleId: interaction.options.getRole("staff_role")?.id || null,
+                        maxTicketsPerUser: interaction.options.getInteger("max_tickets_per_user") || null,
+                    };
+                    const sentExtra = await requestedChannel.send(buildPanelMessage(newPanel, { message: existingConfig.ticketPanelMessage, buttonLabel: existingConfig.ticketButtonLabel }));
+                    newPanel.messageId = sentExtra?.id || null;
+                    existingConfig.extraTicketPanels = [...extraPanels, newPanel];
                     await setGuildConfig(client, interaction.guildId, existingConfig);
                     return await InteractionHelper.safeEditReply(interaction, {
-                        embeds: [successEmbed("Ticket Panel Added", `Panel ${2 + extraPanels.length - 1} of ${MAX_TICKET_PANELS} posted in ${requestedChannel}. It uses the existing ticket settings (category, staff role, limits).`)],
+                        embeds: [successEmbed("Ticket Panel Added", `Panel ${2 + extraPanels.length - 1} of ${MAX_TICKET_PANELS} posted in ${requestedChannel}. Anything you left blank uses the server-wide ticket settings. Edit this panel with \`/ticket panels\`.`)],
                     });
                 } catch (error) {
                     logger.error('Ticket extra panel error', { error: error.message, guildId: interaction.guildId });
