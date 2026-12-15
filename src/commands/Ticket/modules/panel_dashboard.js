@@ -18,7 +18,7 @@ const panelKey = (p) => p.channelId;
 function listEmbed(panels) {
     return createEmbed({
         title: 'Ticket Panels',
-        description: `${panels.length} of ${MAX_TICKET_PANELS} panels. Pick one to edit its message, button, category, staff role and ticket limit.`,
+        description: `${panels.length} of ${MAX_TICKET_PANELS} panels. Pick one to edit its message, button label, category, staff role and ticket limit.`,
         color: getColor('info'),
     });
 }
@@ -60,7 +60,8 @@ function detailComponents(panel) {
                 .addChannelTypes(ChannelType.GuildCategory).setMinValues(1).setMaxValues(1),
         ),
         new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId('ticket_panels_edit').setLabel('Edit Text & Limit').setStyle(ButtonStyle.Primary),
+            new ButtonBuilder().setCustomId('ticket_panels_label').setLabel('Edit Button Label').setStyle(ButtonStyle.Primary),
+            new ButtonBuilder().setCustomId('ticket_panels_edit').setLabel('Edit Message & Limit').setStyle(ButtonStyle.Primary),
             new ButtonBuilder().setCustomId('ticket_panels_reset').setLabel('Reset to Server Defaults').setStyle(ButtonStyle.Secondary),
             ...(panel.primary ? [] : [new ButtonBuilder().setCustomId('ticket_panels_remove').setLabel('Remove Panel').setStyle(ButtonStyle.Danger)]),
             new ButtonBuilder().setCustomId('ticket_panels_back').setLabel('Back').setStyle(ButtonStyle.Secondary),
@@ -159,6 +160,23 @@ export default {
                     await reload();
                     if (!panels.length) { collector.stop('empty'); return await i.update({ embeds: [successEmbed('Panel Removed', 'No panels left.')], components: [] }); }
                     return await i.update(view());
+                }
+                if (id === 'ticket_panels_label') {
+                    const modalId = `ticket_panels_label_modal_${i.id}`;
+                    const modal = new ModalBuilder().setCustomId(modalId).setTitle('Edit Button Label').addComponents(
+                        new ActionRowBuilder().addComponents(
+                            new TextInputBuilder().setCustomId('label').setLabel('Button label').setStyle(TextInputStyle.Short)
+                                .setRequired(true).setMaxLength(80)
+                                .setValue(panel.buttonLabel || config.ticketButtonLabel || 'Create Ticket'),
+                        ),
+                    );
+                    await i.showModal(modal);
+                    const submitted = await i.awaitModalSubmit({ time: 5 * 60 * 1000, filter: (m) => m.customId === modalId && m.user.id === i.user.id }).catch(() => null);
+                    if (!submitted) return;
+                    const label = submitted.fields.getTextInputValue('label').trim();
+                    if (label) panel.buttonLabel = label;
+                    await save(panel);
+                    return await submitted.update(view());
                 }
                 if (id === 'ticket_panels_edit') {
                     const modalId = `ticket_panels_modal_${i.id}`;
