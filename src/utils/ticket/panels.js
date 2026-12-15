@@ -18,6 +18,13 @@ export function listPanels(config) {
       categoryId: config.ticketCategoryId || null,
       staffRoleId: config.ticketStaffRoleId || null,
       maxTicketsPerUser: config.maxTicketsPerUser || null,
+      title: config.ticketPanelTitle || null,
+      color: config.ticketPanelColor || null,
+      image: config.ticketPanelImage || null,
+      thumbnail: config.ticketPanelThumbnail || null,
+      footer: config.ticketPanelFooter || null,
+      buttonEmoji: config.ticketButtonEmoji || null,
+      buttonStyle: config.ticketButtonStyle || null,
     });
   }
   for (const extra of config?.extraTicketPanels || []) {
@@ -34,12 +41,18 @@ export function applyPanel(config, panel) {
     config.ticketCategoryId = panel.categoryId;
     config.ticketStaffRoleId = panel.staffRoleId;
     config.maxTicketsPerUser = panel.maxTicketsPerUser;
+    config.ticketPanelTitle = panel.title || null;
+    config.ticketPanelColor = panel.color || null;
+    config.ticketPanelImage = panel.image || null;
+    config.ticketPanelThumbnail = panel.thumbnail || null;
+    config.ticketPanelFooter = panel.footer || null;
+    config.ticketButtonEmoji = panel.buttonEmoji || null;
+    config.ticketButtonStyle = panel.buttonStyle || null;
     return;
   }
+  const { primary, ...rest } = panel;
   config.extraTicketPanels = (config.extraTicketPanels || []).map((p) =>
-    p.channelId === panel.channelId
-      ? { channelId: panel.channelId, messageId: panel.messageId, message: panel.message, buttonLabel: panel.buttonLabel, categoryId: panel.categoryId, staffRoleId: panel.staffRoleId, maxTicketsPerUser: panel.maxTicketsPerUser }
-      : p,
+    p.channelId === panel.channelId ? { ...p, ...rest } : p,
   );
 }
 
@@ -55,19 +68,34 @@ export function resolvePanelSettings(config, panelMessageId) {
   };
 }
 
+export const BUTTON_STYLES = {
+  primary: ButtonStyle.Primary,
+  secondary: ButtonStyle.Secondary,
+  success: ButtonStyle.Success,
+  danger: ButtonStyle.Danger,
+};
+
+export const isHexColor = (v) => /^#?[0-9a-f]{6}$/i.test(String(v || '').trim());
+export const isHttpsUrl = (v) => /^https:\/\/\S+$/i.test(String(v || '').trim());
+const isEmoji = (v) => /^<a?:\w+:\d+>$/.test(v) || /^\p{Extended_Pictographic}/u.test(v);
+
 export function buildPanelMessage(panel, fallback = {}) {
-  return {
-    embeds: [createEmbed({
-      title: 'Support Tickets',
-      description: panel.message || fallback.message || DEFAULT_MESSAGE,
-      color: getColor('info'),
-    })],
-    components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('create_ticket')
-        .setLabel(panel.buttonLabel || fallback.buttonLabel || 'Create Ticket')
-        .setStyle(ButtonStyle.Primary)
-        .setEmoji('📩'),
-    )],
-  };
+  const embed = createEmbed({
+    title: panel.title || 'Support Tickets',
+    description: panel.message || fallback.message || DEFAULT_MESSAGE,
+    color: getColor('info'),
+    footer: panel.footer ? { text: panel.footer } : null,
+    thumbnail: isHttpsUrl(panel.thumbnail) ? panel.thumbnail : null,
+    image: isHttpsUrl(panel.image) ? panel.image : null,
+  });
+  if (isHexColor(panel.color)) embed.setColor(`#${String(panel.color).trim().replace('#', '')}`);
+
+  const button = new ButtonBuilder()
+    .setCustomId('create_ticket')
+    .setLabel(panel.buttonLabel || fallback.buttonLabel || 'Create Ticket')
+    .setStyle(BUTTON_STYLES[panel.buttonStyle] || ButtonStyle.Primary);
+  const emoji = panel.buttonEmoji === 'none' ? null : (panel.buttonEmoji && isEmoji(panel.buttonEmoji) ? panel.buttonEmoji : '📩');
+  if (emoji) button.setEmoji(emoji);
+
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(button)] };
 }

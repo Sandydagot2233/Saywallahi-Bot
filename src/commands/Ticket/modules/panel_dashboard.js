@@ -9,7 +9,7 @@ import { getGuildConfig, setGuildConfig } from '../../../services/config/guildCo
 import { InteractionHelper } from '../../../utils/interactionHelper.js';
 import { replyUserError, ErrorTypes } from '../../../utils/errorHandler.js';
 import { logger } from '../../../utils/logger.js';
-import { listPanels, applyPanel, buildPanelMessage, MAX_TICKET_PANELS } from '../../../utils/ticket/panels.js';
+import { listPanels, applyPanel, buildPanelMessage, isHexColor, isHttpsUrl, MAX_TICKET_PANELS } from '../../../utils/ticket/panels.js';
 
 const SESSION_MS = 10 * 60 * 1000;
 
@@ -34,6 +34,10 @@ function detailEmbed(panel, config) {
             { name: 'Max Tickets/User', value: String(panel.maxTicketsPerUser || config.maxTicketsPerUser || 3), inline: true },
             { name: 'Ticket Category', value: panel.categoryId ? `<#${panel.categoryId}>` : none, inline: true },
             { name: 'Staff Role', value: panel.staffRoleId ? `<@&${panel.staffRoleId}>` : none, inline: true },
+            { name: 'Button Emoji / Color', value: `${panel.buttonEmoji === 'none' ? 'none' : (panel.buttonEmoji || '📩')} / ${panel.buttonStyle || 'primary'}`, inline: true },
+            { name: 'Title', value: `\`${panel.title || 'Support Tickets'}\``, inline: true },
+            { name: 'Embed Color', value: panel.color ? `\`${panel.color}\`` : none, inline: true },
+            { name: 'Image / Thumbnail / Footer', value: [panel.image ? 'image' : null, panel.thumbnail ? 'thumbnail' : null, panel.footer ? 'footer' : null].filter(Boolean).join(', ') || '`None`', inline: false },
             { name: 'Message', value: (panel.message || config.ticketPanelMessage || 'Click the button below to create a support ticket.').slice(0, 200), inline: false },
         ],
     });
@@ -60,9 +64,21 @@ function detailComponents(panel) {
                 .addChannelTypes(ChannelType.GuildCategory).setMinValues(1).setMaxValues(1),
         ),
         new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId('ticket_panels_label').setLabel('Edit Button Label').setStyle(ButtonStyle.Primary),
+            new StringSelectMenuBuilder().setCustomId('ticket_panels_style').setPlaceholder('Button color')
+                .addOptions([
+                    { label: 'Blue', value: 'primary' },
+                    { label: 'Grey', value: 'secondary' },
+                    { label: 'Green', value: 'success' },
+                    { label: 'Red', value: 'danger' },
+                ]),
+        ),
+        new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId('ticket_panels_label').setLabel('Button Label & Emoji').setStyle(ButtonStyle.Primary),
+            new ButtonBuilder().setCustomId('ticket_panels_look').setLabel('Customize Appearance').setStyle(ButtonStyle.Primary),
             new ButtonBuilder().setCustomId('ticket_panels_edit').setLabel('Edit Message & Limit').setStyle(ButtonStyle.Primary),
-            new ButtonBuilder().setCustomId('ticket_panels_reset').setLabel('Reset to Server Defaults').setStyle(ButtonStyle.Secondary),
+        ),
+        new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId('ticket_panels_reset').setLabel('Reset to Defaults').setStyle(ButtonStyle.Secondary),
             ...(panel.primary ? [] : [new ButtonBuilder().setCustomId('ticket_panels_remove').setLabel('Remove Panel').setStyle(ButtonStyle.Danger)]),
             new ButtonBuilder().setCustomId('ticket_panels_back').setLabel('Back').setStyle(ButtonStyle.Secondary),
         ),
@@ -143,9 +159,46 @@ export default {
                     await save(panel);
                     return await i.update(view());
                 }
+                if (id === 'ticket_panels_style') {
+                    panel.buttonStyle = i.values[0];
+                    await save(panel);
+                    return await i.update(view());
+                }
+                if (id === 'ticket_panels_look') {
+                    const modalId = `ticket_panels_look_modal_${i.id}`;
+                    const field = (cid, label, value, max) => new ActionRowBuilder().addComponents(
+                        new TextInputBuilder().setCustomId(cid).setLabel(label).setStyle(TextInputStyle.Short)
+                            .setRequired(false).setMaxLength(max).setValue(value || ''),
+                    );
+                    const modal = new ModalBuilder().setCustomId(modalId).setTitle('Customize Panel Appearance').addComponents(
+                        field('title', 'Title (blank = Support Tickets)', panel.title, 256),
+                        field('color', 'Embed color as hex, e.g. #5865F2', panel.color, 7),
+                        field('image', 'Large image URL (https)', panel.image, 500),
+                        field('thumbnail', 'Thumbnail URL (https)', panel.thumbnail, 500),
+                        field('footer', 'Footer text', panel.footer, 200),
+                    );
+                    await i.showModal(modal);
+                    const submitted = await i.awaitModalSubmit({ time: 5 * 60 * 1000, filter: (m) => m.customId === modalId && m.user.id === i.user.id }).catch(() => null);
+                    if (!submitted) return;
+                    const get = (k) => submitted.fields.getTextInputValue(k).trim();
+                    const problems = [];
+                    panel.title = get('title') || null;
+                    panel.footer = get('footer') || null;
+                    const color = get('color');
+                    if (!color) panel.color = null; else if (isHexColor(color)) panel.color = `#${color.replace('#', '').toUpperCase()}`; else problems.push('color (use a hex code like #5865F2)');
+                    for (const k of ['image', 'thumbnail']) {
+                        const v = get(k);
+                        if (!v) panel[k] = null; else if (isHttpsUrl(v)) panel[k] = v; else problems.push(`${k} (must start with https://)`);
+                    }
+                    await save(panel);
+                    await submitted.update(view());
+                    if (problems.length) await submitted.followUp({ content: `Saved the rest, but skipped: ${problems.join(', ')}.`, flags: MessageFlags.Ephemeral }).catch(() => {});
+                    return;
+                }
                 if (id === 'ticket_panels_reset') {
                     panel.staffRoleId = null; panel.categoryId = null; panel.maxTicketsPerUser = null;
                     panel.buttonLabel = null; panel.message = null;
+                    Object.assign(panel, { title: null, color: null, image: null, thumbnail: null, footer: null, buttonEmoji: null, buttonStyle: null });
                     if (panel.primary) { panel.staffRoleId = config.ticketStaffRoleId; panel.categoryId = config.ticketCategoryId; }
                     await save(panel);
                     return await i.update(view());
@@ -163,11 +216,16 @@ export default {
                 }
                 if (id === 'ticket_panels_label') {
                     const modalId = `ticket_panels_label_modal_${i.id}`;
-                    const modal = new ModalBuilder().setCustomId(modalId).setTitle('Edit Button Label').addComponents(
+                    const modal = new ModalBuilder().setCustomId(modalId).setTitle('Edit Button Label & Emoji').addComponents(
                         new ActionRowBuilder().addComponents(
                             new TextInputBuilder().setCustomId('label').setLabel('Button label').setStyle(TextInputStyle.Short)
                                 .setRequired(true).setMaxLength(80)
                                 .setValue(panel.buttonLabel || config.ticketButtonLabel || 'Create Ticket'),
+                        ),
+                        new ActionRowBuilder().addComponents(
+                            new TextInputBuilder().setCustomId('emoji').setLabel('Button emoji (blank = default, "none" = no emoji)')
+                                .setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(60)
+                                .setValue(panel.buttonEmoji || ''),
                         ),
                     );
                     await i.showModal(modal);
@@ -175,6 +233,7 @@ export default {
                     if (!submitted) return;
                     const label = submitted.fields.getTextInputValue('label').trim();
                     if (label) panel.buttonLabel = label;
+                    panel.buttonEmoji = submitted.fields.getTextInputValue('emoji').trim() || null;
                     await save(panel);
                     return await submitted.update(view());
                 }
