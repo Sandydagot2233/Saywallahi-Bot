@@ -15,6 +15,7 @@ import { createInteractionTraceContext, runWithTraceContext } from '../utils/log
 import { validateChatInputPayloadOrThrow } from '../utils/commandInputValidation.js';
 import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abuseProtection.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
+import { memberCanUseCommand, memberHasGrantedRole } from '../services/commandRoleService.js';
 import { resolveSlashAccessKey } from '../utils/messageAdapter.js';
 import { isCollectorManagedComponent } from '../utils/collectorComponents.js';
 import { ResponseCoordinator } from '../utils/responseCoordinator.js';
@@ -139,6 +140,7 @@ export default {
             }
 
             let guildConfig = null;
+            let grantedByRole = false;
             if (interaction.guild) {
               guildConfig = await getGuildConfig(client, interaction.guild.id, interactionTraceContext);
               const accessKey = resolveSlashAccessKey(interaction);
@@ -150,9 +152,18 @@ export default {
                   withTraceContext({ commandName: accessKey, guildId: interaction.guild.id }, interactionTraceContext)
                 );
               }
+              if (!memberCanUseCommand(guildConfig, accessKey, interaction.member, interaction.guild)) {
+                throw createError(
+                  `Member lacks a role for command ${accessKey}`,
+                  ErrorTypes.PERMISSION,
+                  'You do not have a role that is allowed to use this command.',
+                  withTraceContext({ commandName: accessKey, guildId: interaction.guild.id, expected: true }, interactionTraceContext)
+                );
+              }
+              grantedByRole = memberHasGrantedRole(guildConfig, accessKey, interaction.member);
             }
 
-            const permissionAllowed = await enforceDefaultCommandPermissions(interaction, command, {
+            const permissionAllowed = grantedByRole || await enforceDefaultCommandPermissions(interaction, command, {
               source: 'interactionCreate',
               guildConfig,
             });
