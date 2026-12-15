@@ -8,6 +8,7 @@ import { supportsPrefixExecution, executePrefixCommand, resolvePrefixAccessKey }
 import { resolveCommandAlias, resolveSubcommandAlias } from '../config/commands/commandAliases.js';
 import { getPrefixRestriction } from '../config/commands/prefixRestrictions.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
+import { memberCanUseCommand } from '../services/commandRoleService.js';
 import { getCommandPrefix, getBotMessage, isBotOwner, isCommandCategoryEnabled, isMaintenanceMode } from '../config/bot.js';
 import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abuseProtection.js';
 import { createEmbed } from '../utils/embeds.js';
@@ -116,6 +117,19 @@ async function handlePrefixCommand(message, client) {
       });
       await message.channel.send({ embeds: [embed] }).catch(() => {});
       return;
+    }
+
+    {
+      const roleKey = resolvePrefixAccessKey(command.data, args);
+      if (!memberCanUseCommand(guildConfig, roleKey, message.member, message.guild)) {
+        const embed = createEmbed({
+          title: 'Not Allowed',
+          description: 'You do not have a role that is allowed to use this command.',
+          color: 'error',
+        });
+        await message.channel.send({ embeds: [embed] }).catch(() => {});
+        return;
+      }
     }
 
     const mockInteractionForProtection = {
