@@ -277,7 +277,7 @@ export const botConfig = {
     maximumDuration: 2592000000,
 
     // Role IDs allowed to host giveaways.
-    allowedRoles: [],
+    allowedRoles: [1573901115349803028],
 
     // Role IDs that bypass giveaway restrictions.
     bypassRoles: [],
@@ -378,7 +378,8 @@ export const botConfig = {
     defaultGoodbyeMessage:
       "{user} has left the server. We now have {memberCount} members.",
     // Channel ID for welcome messages.
-    defaultWelcomeChannel: null,
+    defaultWelcomeChannel: Welcome
+,
     // Channel ID for goodbye messages.
     defaultGoodbyeChannel: null,
   },
@@ -473,7 +474,7 @@ export const botConfig = {
     utility: true,
     community: true,
     fun: true,
-    music: true,
+    music: false,
   },
 };
 
