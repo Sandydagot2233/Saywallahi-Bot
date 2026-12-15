@@ -120,8 +120,44 @@ export default {
 
         if (subcommand === "setup") {
             const existingConfig = await getGuildConfig(client, interaction.guildId);
-            if (existingConfig?.ticketPanelChannelId) {
-                return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `This server already has a ticket system set up (panel in <#${existingConfig.ticketPanelChannelId}>).\n\nOnly one ticket system is supported per server. Use \`/ticket dashboard\` to edit or update the existing setup, or select **Delete System** from the dashboard to remove it and start fresh.` });
+            const MAX_TICKET_PANELS = 10;
+            const hasPrimary = Boolean(existingConfig?.ticketPanelChannelId);
+            const extraPanels = Array.isArray(existingConfig?.extraTicketPanels) ? existingConfig.extraTicketPanels : [];
+
+            if (hasPrimary) {
+                const requestedChannel = interaction.options.getChannel("panel_channel");
+                const usedChannelIds = [existingConfig.ticketPanelChannelId, ...extraPanels.map(p => p.channelId)];
+
+                if (1 + extraPanels.length >= MAX_TICKET_PANELS) {
+                    return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `This server already has the maximum of ${MAX_TICKET_PANELS} ticket panels. Use \`/ticket dashboard\` and **Delete System** to remove them.` });
+                }
+                if (usedChannelIds.includes(requestedChannel.id)) {
+                    return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `${requestedChannel} already has a ticket panel. Pick a different channel for each panel.` });
+                }
+
+                try {
+                    const extraEmbed = createEmbed({
+                        title: "Support Tickets",
+                        description: interaction.options.getString("panel_message") || existingConfig.ticketPanelMessage || "Click the button below to create a support ticket.",
+                        color: getColor('info')
+                    });
+                    const extraButton = new ActionRowBuilder().addComponents(
+                        new ButtonBuilder()
+                            .setCustomId("create_ticket")
+                            .setLabel(interaction.options.getString("button_label") || existingConfig.ticketButtonLabel || "Create Ticket")
+                            .setStyle(ButtonStyle.Primary)
+                            .setEmoji("📩"),
+                    );
+                    const sentExtra = await requestedChannel.send({ embeds: [extraEmbed], components: [extraButton] });
+                    existingConfig.extraTicketPanels = [...extraPanels, { channelId: requestedChannel.id, messageId: sentExtra?.id || null }];
+                    await setGuildConfig(client, interaction.guildId, existingConfig);
+                    return await InteractionHelper.safeEditReply(interaction, {
+                        embeds: [successEmbed("Ticket Panel Added", `Panel ${2 + extraPanels.length - 1} of ${MAX_TICKET_PANELS} posted in ${requestedChannel}. It uses the existing ticket settings (category, staff role, limits).`)],
+                    });
+                } catch (error) {
+                    logger.error('Ticket extra panel error', { error: error.message, guildId: interaction.guildId });
+                    return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Could not send the ticket panel. Check the bot\'s permission to send messages in that channel.' });
+                }
             }
 
             const panelChannel =
